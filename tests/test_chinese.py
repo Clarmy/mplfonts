@@ -1,36 +1,49 @@
-import os
+"""Test the actual font selection and CJK rendering across platforms."""
 
+import warnings
+from pathlib import Path
+
+import matplotlib
 import matplotlib.pyplot as plt
+from matplotlib import font_manager, ft2font
+import numpy as np
+import pytest
 
 from mplfonts.util.manage import use_font
 
-TEST_DIR = os.path.dirname(os.path.abspath(__file__))
-CASE_DIR = os.path.join(TEST_DIR, "case")
-
-FONT_NAMES = {
-    "Noto Sans Mono CJK SC": "Noto等宽",
-    "Noto Serif CJK SC": "Noto宋体",
-    "Noto Sans CJK SC": "Noto黑体",
-    "Source Han Serif SC": "思源宋体",
-    "Source Han Mono SC": "思源等宽",
-    "SimHei": "微软雅黑",
-}
+FONT_CASES = [
+    ("Noto Sans Mono CJK SC", "NotoSansMonoCJKsc-Regular.otf", "Noto等宽"),
+    ("Noto Serif CJK SC", "NotoSerifCJKsc-Regular.otf", "Noto宋体"),
+    ("Noto Sans CJK SC", "NotoSansCJKsc-Regular.otf", "Noto黑体"),
+    ("Source Han Serif SC", "SourceHanSerifSC-Regular.otf", "思源宋体"),
+    ("Source Han Mono SC", "SourceHanMonoSC-Regular.otf", "思源等宽"),
+    ("SimHei", "SimHei.ttf", "微软雅黑"),
+]
 
 
-def test_chinese():
-    for font_name, desc in FONT_NAMES.items():
-        fp = font_name.replace(" ", "_") + ".png"
+@pytest.mark.parametrize("font_name,filename,description", FONT_CASES)
+def test_chinese(font_name, filename, description, tmp_path):
+    # Exact pixels vary with FreeType/Matplotlib versions and platforms.
+    # Verify identity, glyph coverage and actual rendering instead.
+    with matplotlib.rc_context():
         use_font(font_name)
-        fig = plt.figure(figsize=(4, 1))
-        fig.text(0.1, 0.6, font_name, fontsize=20)
-        fig.text(0.1, 0.2, desc, fontsize=20)
-
-        plt.savefig(fp, format="png")
-
-        right_img = plt.imread(os.path.join(CASE_DIR, fp))
-        candidate_img = plt.imread(fp)
-        assert (right_img == candidate_img).all()
-
-
-if __name__ == "__main__":
-    test_chinese(debug=True)
+        props = font_manager.FontProperties(family=["sans-serif"])
+        path = font_manager.findfont(props, fallback_to_default=False)
+        assert Path(path).name == filename
+        cmap = ft2font.FT2Font(path).get_charmap()
+        assert all(ord(char) in cmap for char in description if not char.isspace())
+        fig = plt.figure(figsize=(4, 1), facecolor="white")
+        try:
+            fig.text(0.1, 0.6, font_name, fontsize=20, color="black")
+            fig.text(0.1, 0.2, description, fontsize=20, color="black")
+            output = tmp_path / "font.png"
+            with warnings.catch_warnings():
+                warnings.filterwarnings("error", message=r"Glyph .* missing from.*")
+                fig.savefig(output, format="png", facecolor="white")
+            image = plt.imread(output)
+            # Both rows must contain actual ink, including the Chinese row.
+            midpoint = image.shape[0] // 2
+            assert np.any(image[:midpoint, :, :3] < 0.5)
+            assert np.any(image[midpoint:, :, :3] < 0.5)
+        finally:
+            plt.close(fig)
