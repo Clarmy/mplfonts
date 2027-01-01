@@ -1,5 +1,6 @@
 import os
 import shutil
+import tempfile
 from glob import glob
 
 import matplotlib
@@ -33,27 +34,33 @@ def update_custom_rc(custom_rc=None):
     install_fonts()
     if not custom_rc:
         custom_rc = os.path.join(RC_DIR, "matplotlibrc")
-    cache_rc_fp = os.path.join(matplotlib.get_cachedir(), "matplotlibrc")
-    if os.path.exists(cache_rc_fp):
-        backup_fp = cache_rc_fp + ".backup"
-        if os.path.exists(backup_fp):
-            os.remove(cache_rc_fp)
-            print(
-                f"Warning: The {matplotlib.matplotlib_fname()} "
-                f"already exists, renamed it to {backup_fp}"
-            )
+    config_dir = matplotlib.get_configdir()
+    os.makedirs(config_dir, exist_ok=True)
+    rc_fp = os.path.join(config_dir, "matplotlibrc")
+    backup_fp = rc_fp + ".backup"
+    # Keep a symbolic link itself, not the contents of its target.
+    # lexists also detects dangling links and protects an existing backup.
+    if os.path.lexists(rc_fp) and not os.path.lexists(backup_fp):
+        shutil.copy2(rc_fp, backup_fp, follow_symlinks=False)
 
-    shutil.copy(custom_rc, cache_rc_fp)
+    # Stage a regular file in the same directory and atomically replace
+    # the config entry, rather than following a symlink to write elsewhere.
+    fd, staged_fp = tempfile.mkstemp(prefix=".matplotlibrc-", dir=config_dir)
+    os.close(fd)
+    try:
+        shutil.copy2(custom_rc, staged_fp)
+        os.replace(staged_fp, rc_fp)
+    finally:
+        if os.path.lexists(staged_fp):
+            os.unlink(staged_fp)
 
 
 def reset_rc():
     """To reset your matplotlibrc"""
-    cache_rc_fp = os.path.join(matplotlib.get_cachedir(), "matplotlibrc")
-    backup_rc_fp = cache_rc_fp + ".backup"
-    if os.path.exists(backup_rc_fp):
-        if os.path.exists(cache_rc_fp):
-            os.remove(cache_rc_fp)
-            os.rename(backup_rc_fp, cache_rc_fp)
+    rc_fp = os.path.join(matplotlib.get_configdir(), "matplotlibrc")
+    backup_rc_fp = rc_fp + ".backup"
+    if os.path.lexists(backup_rc_fp):
+        os.replace(backup_rc_fp, rc_fp)
     else:
         print("Sorry, no backup rc file to reset.")
 

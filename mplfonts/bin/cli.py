@@ -1,5 +1,6 @@
 import os
-import shutil
+import re
+from pathlib import Path
 
 import matplotlib
 import fire
@@ -16,7 +17,10 @@ def init():
     """To set default cjk fonts and put into use"""
     install_fonts()
     update_custom_rc()
-    shutil.rmtree(matplotlib.get_cachedir())
+    # The cache and matplotlibrc can share a directory, notably on macOS.
+    for cache in Path(matplotlib.get_cachedir()).glob("fontlist-v*.json"):
+        if cache.is_file() and re.fullmatch(r"fontlist-v[0-9]+(?:\.[0-9]+)*", cache.stem):
+            cache.unlink(missing_ok=True)
 
 
 def install(path=None, update=True):
