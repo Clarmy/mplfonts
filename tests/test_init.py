@@ -73,7 +73,8 @@ def test_init_and_reset_preserve_config_symlink(rc_dirs, tmp_path, dangling):
     _symlink_or_skip(rc, target)
     # Windows returns a fully qualified substitution path from readlink.
     original_link = rc.readlink()
-    assert rc.resolve() == target.resolve()
+    if not dangling:
+        assert rc.samefile(target)
     backup = rc_dirs / "matplotlibrc.backup"
 
     cli.init()
@@ -82,7 +83,8 @@ def test_init_and_reset_preserve_config_symlink(rc_dirs, tmp_path, dangling):
     assert rc.read_text() == "axes.unicode_minus: False\n"
     assert backup.is_symlink()
     assert backup.readlink() == original_link
-    assert backup.resolve() == target.resolve()
+    if not dangling:
+        assert backup.samefile(target)
     if dangling:
         assert not target.exists()
     else:
@@ -91,12 +93,15 @@ def test_init_and_reset_preserve_config_symlink(rc_dirs, tmp_path, dangling):
     manage.reset_rc()
     assert rc.is_symlink()
     assert rc.readlink() == original_link
-    assert rc.resolve() == target.resolve()
     assert not backup.is_symlink()
     if dangling:
         assert not target.exists()
-    else:
-        assert target.read_text() == "axes.unicode_minus: True\n"
+        # Materialize only the original target after reset, proving the
+        # recovered dangling link actually points there on older Windows.
+        target.write_text("axes.unicode_minus: True\n")
+    assert rc.samefile(target)
+    assert rc.read_text() == "axes.unicode_minus: True\n"
+    assert target.read_text() == "axes.unicode_minus: True\n"
 
 
 def test_failed_update_leaves_existing_config(rc_dirs, tmp_path, monkeypatch):
