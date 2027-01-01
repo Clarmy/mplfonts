@@ -71,6 +71,9 @@ def test_init_and_reset_preserve_config_symlink(rc_dirs, tmp_path, dangling):
         target.write_text("axes.unicode_minus: True\n")
     rc = rc_dirs / "matplotlibrc"
     _symlink_or_skip(rc, target)
+    # Windows returns a fully qualified substitution path from readlink.
+    original_link = rc.readlink()
+    assert rc.resolve() == target.resolve()
     backup = rc_dirs / "matplotlibrc.backup"
 
     cli.init()
@@ -78,7 +81,8 @@ def test_init_and_reset_preserve_config_symlink(rc_dirs, tmp_path, dangling):
     assert not rc.is_symlink()
     assert rc.read_text() == "axes.unicode_minus: False\n"
     assert backup.is_symlink()
-    assert backup.readlink() == target
+    assert backup.readlink() == original_link
+    assert backup.resolve() == target.resolve()
     if dangling:
         assert not target.exists()
     else:
@@ -86,7 +90,8 @@ def test_init_and_reset_preserve_config_symlink(rc_dirs, tmp_path, dangling):
 
     manage.reset_rc()
     assert rc.is_symlink()
-    assert rc.readlink() == target
+    assert rc.readlink() == original_link
+    assert rc.resolve() == target.resolve()
     assert not backup.is_symlink()
     if dangling:
         assert not target.exists()
