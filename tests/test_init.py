@@ -27,6 +27,10 @@ def test_init_twice_with_shared_config_and_cache(rc_dirs):
     rc_dirs.mkdir()
     font_cache = rc_dirs / "fontlist-v330.json"
     font_cache.touch()
+    dotted_cache = rc_dirs / "fontlist-v3.11.0.json"
+    dotted_cache.touch()
+    unrelated_cache = rc_dirs / "fontlist-vcustom.json"
+    unrelated_cache.touch()
     unrelated = rc_dirs / "other.json"
     unrelated.touch()
     cli.init()
@@ -34,6 +38,8 @@ def test_init_twice_with_shared_config_and_cache(rc_dirs):
     assert (rc_dirs / "matplotlibrc").read_text() == "axes.unicode_minus: False\n"
     assert unrelated.exists()
     assert not font_cache.exists()
+    assert not dotted_cache.exists()
+    assert unrelated_cache.exists()
 
 
 def test_separate_cache_and_config(rc_dirs, tmp_path, monkeypatch):

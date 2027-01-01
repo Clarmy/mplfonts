@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 
 import matplotlib
@@ -18,7 +19,7 @@ def init():
     update_custom_rc()
     # The cache and matplotlibrc can share a directory, notably on macOS.
     for cache in Path(matplotlib.get_cachedir()).glob("fontlist-v*.json"):
-        if cache.is_file() and cache.stem[len("fontlist-v"):].isdigit():
+        if cache.is_file() and re.fullmatch(r"fontlist-v[0-9]+(?:\.[0-9]+)*", cache.stem):
             cache.unlink(missing_ok=True)
 
 
