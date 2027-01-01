@@ -9,6 +9,7 @@ from matplotlib import font_manager, ft2font
 import numpy as np
 import pytest
 
+from mplfonts.conf import FONT_DIR
 from mplfonts.util.manage import use_font
 
 FONT_CASES = [
@@ -29,7 +30,9 @@ def test_chinese(font_name, filename, description, tmp_path):
         use_font(font_name)
         props = font_manager.FontProperties(family=["sans-serif"])
         path = font_manager.findfont(props, fallback_to_default=False)
-        assert Path(path).name == filename
+        assert Path(path).name.casefold() == filename.casefold()
+        reference_path = Path(FONT_DIR) / filename
+        assert reference_path.is_file()
         cmap = ft2font.FT2Font(path).get_charmap()
         assert all(ord(char) in cmap for char in description if not char.isspace())
         fig = plt.figure(figsize=(4, 1), facecolor="white")
@@ -45,5 +48,22 @@ def test_chinese(font_name, filename, description, tmp_path):
             midpoint = image.shape[0] // 2
             assert np.any(image[:midpoint, :, :3] < 0.5)
             assert np.any(image[midpoint:, :, :3] < 0.5)
+
+            # Draw a reference with the precise bundled file, on this same
+            # platform/renderer. No version-dependent tolerance or fallback.
+            expected = plt.figure(figsize=(4, 1), facecolor="white")
+            try:
+                exact_font = font_manager.FontProperties(fname=str(reference_path))
+                expected.text(0.1, 0.6, font_name, fontsize=20,
+                              fontproperties=exact_font, color="black")
+                expected.text(0.1, 0.2, description, fontsize=20,
+                              fontproperties=exact_font, color="black")
+                reference = tmp_path / "reference.png"
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("error", message=r"Glyph .* missing from.*")
+                    expected.savefig(reference, format="png", facecolor="white")
+                assert np.array_equal(image, plt.imread(reference))
+            finally:
+                plt.close(expected)
         finally:
             plt.close(fig)
