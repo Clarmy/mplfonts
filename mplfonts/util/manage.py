@@ -33,27 +33,21 @@ def update_custom_rc(custom_rc=None):
     install_fonts()
     if not custom_rc:
         custom_rc = os.path.join(RC_DIR, "matplotlibrc")
-    cache_rc_fp = os.path.join(matplotlib.get_cachedir(), "matplotlibrc")
-    if os.path.exists(cache_rc_fp):
-        backup_fp = cache_rc_fp + ".backup"
-        if os.path.exists(backup_fp):
-            os.remove(cache_rc_fp)
-            print(
-                f"Warning: The {matplotlib.matplotlib_fname()} "
-                f"already exists, renamed it to {backup_fp}"
-            )
-
-    shutil.copy(custom_rc, cache_rc_fp)
+    config_dir = matplotlib.get_configdir()
+    os.makedirs(config_dir, exist_ok=True)
+    rc_fp = os.path.join(config_dir, "matplotlibrc")
+    backup_fp = rc_fp + ".backup"
+    if os.path.isfile(rc_fp) and not os.path.exists(backup_fp):
+        shutil.copy2(rc_fp, backup_fp)
+    shutil.copy(custom_rc, rc_fp)
 
 
 def reset_rc():
     """To reset your matplotlibrc"""
-    cache_rc_fp = os.path.join(matplotlib.get_cachedir(), "matplotlibrc")
-    backup_rc_fp = cache_rc_fp + ".backup"
+    rc_fp = os.path.join(matplotlib.get_configdir(), "matplotlibrc")
+    backup_rc_fp = rc_fp + ".backup"
     if os.path.exists(backup_rc_fp):
-        if os.path.exists(cache_rc_fp):
-            os.remove(cache_rc_fp)
-            os.rename(backup_rc_fp, cache_rc_fp)
+        os.replace(backup_rc_fp, rc_fp)
     else:
         print("Sorry, no backup rc file to reset.")
 
