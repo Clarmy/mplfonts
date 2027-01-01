@@ -2,10 +2,13 @@ import os
 import shutil
 import tempfile
 from glob import glob
+from struct import error as StructError
 
 import matplotlib
 import matplotlib.font_manager
+from matplotlib.ft2font import FT2Font
 from fontmeta import FontMeta
+from fontTools.ttLib import TTLibError
 
 from mplfonts.conf import FONT_DIR, RC_DIR
 
@@ -75,7 +78,10 @@ def get_font_name(font_fp):
         str: font name
     """
     meta_instance = FontMeta(font_fp)
-    return meta_instance.get_data()["full_font_name"]
+    try:
+        return meta_instance.get_data()["full_font_name"]
+    finally:
+        meta_instance.FONT.close()
 
 
 def update_rc_font_list(font_names, rcfp=None):
@@ -96,6 +102,83 @@ def update_rc_font_list(font_names, rcfp=None):
         f.write("".join(content))
 
 
+def _validate_font(path, read_name):
+    """Check that a file can actually be read by Matplotlib."""
+    # Do not mistake a directory or a permission problem for damaged data.
+    with open(path, "rb"):
+        pass
+    name = get_font_name(path) if read_name else None
+    FT2Font(os.fspath(path))
+    return name
+
+
+def _existing_font(path, read_name):
+    """Return whether the destination is a usable font and its name."""
+    if not os.path.lexists(path):
+        return False, None
+    try:
+        return True, _validate_font(path, read_name)
+    except FileNotFoundError:
+        if not os.path.islink(path):
+            raise
+        return False, None
+    except (TTLibError, StructError, RuntimeError):
+        return False, None
+
+
+def _backup_invalid_font(path):
+    # Keep the backup in the same directory so relative symbolic links
+    # still refer to the original target. The suffix is not a font type.
+    fd, backup = tempfile.mkstemp(
+        prefix=os.path.basename(path) + ".", suffix=".mplfonts-backup",
+        dir=os.path.dirname(path),
+    )
+    os.close(fd)
+    try:
+        if os.path.islink(path):
+            os.unlink(backup)
+        shutil.copy2(path, backup, follow_symlinks=False)
+    except BaseException:
+        if os.path.lexists(backup):
+            os.unlink(backup)
+        raise
+    return backup
+
+
+def _install_font(font_fp, read_name):
+    """Retain good existing fonts; safely recover an unusable copy."""
+    mpl_font_fp = os.path.join(MPL_FONT_PATH, os.path.basename(font_fp))
+    valid, name = _existing_font(mpl_font_fp, read_name)
+    if valid:
+        return name
+
+    # Copy and validate before touching the destination, including when a
+    # previous interrupted installation has left a truncated font behind.
+    fd, staged_fp = tempfile.mkstemp(prefix=".mplfonts-font-", suffix=".tmp",
+                                    dir=MPL_FONT_PATH)
+    os.close(fd)
+    backup = None
+    try:
+        shutil.copy2(font_fp, staged_fp)
+        name = _validate_font(staged_fp, read_name)
+        # Another installation may have already completed the same copy.
+        valid, existing_name = _existing_font(mpl_font_fp, read_name)
+        if valid:
+            return existing_name
+        if os.path.lexists(mpl_font_fp):
+            backup = _backup_invalid_font(mpl_font_fp)
+        # Replace the directory entry, never write through a symbolic link.
+        os.replace(staged_fp, mpl_font_fp)
+        matplotlib.font_manager.fontManager.addfont(mpl_font_fp)
+        if backup:
+            print(f"Warning: Repaired invalid font {mpl_font_fp}; "
+                  f"original saved to {backup}")
+        return name
+    finally:
+        if os.path.lexists(staged_fp):
+            os.unlink(staged_fp)
+
+
 def install_fonts(font_dir=None):
     """To install all fonts in a specific directory
 
@@ -106,14 +189,8 @@ def install_fonts(font_dir=None):
     if not font_dir:
         font_dir = FONT_DIR
     font_fps = glob(os.path.join(font_dir, "*.[ot]tf"))
-    font_names = []
-    for src_font_fp in font_fps:
-        mpl_font_fp = os.path.join(MPL_FONT_PATH, os.path.basename(src_font_fp))
-        if not os.path.exists(mpl_font_fp):
-            shutil.copy(src_font_fp, mpl_font_fp)
-            matplotlib.font_manager.fontManager.addfont(mpl_font_fp)
-        font_names.append(get_font_name(mpl_font_fp))
-
+    font_names = [_install_font(src_font_fp, read_name=True)
+                  for src_font_fp in font_fps]
     update_rc_font_list(font_names)
 
 
@@ -121,12 +198,9 @@ def install_font(font_fp):
     """To install one font by specific font file(otf)
 
     Args:
-        font_fp (str): The font file's path.
+        font_fp (str, optional): The font file's path.
     """
-    mpl_font_fp = os.path.join(MPL_FONT_PATH, os.path.basename(font_fp))
-    if not os.path.exists(mpl_font_fp):
-        shutil.copy(font_fp, mpl_font_fp)
-        matplotlib.font_manager.fontManager.addfont(mpl_font_fp)
+    _install_font(font_fp, read_name=False)
 
 
 def list_font() -> list:
