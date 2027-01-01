@@ -54,3 +54,51 @@ def test_separate_cache_and_config(rc_dirs, tmp_path, monkeypatch):
     assert rc.read_text() == "axes.unicode_minus: False\n"
     manage.reset_rc()
     assert rc.read_text() == "axes.unicode_minus: True\n"
+
+
+def _symlink_or_skip(link, target):
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symbolic links unavailable: {exc}")
+
+
+@pytest.mark.parametrize("dangling", [False, True])
+def test_init_and_reset_preserve_config_symlink(rc_dirs, tmp_path, dangling):
+    rc_dirs.mkdir()
+    target = tmp_path / "external-rc"
+    if not dangling:
+        target.write_text("axes.unicode_minus: True\n")
+    rc = rc_dirs / "matplotlibrc"
+    _symlink_or_skip(rc, target)
+    backup = rc_dirs / "matplotlibrc.backup"
+
+    cli.init()
+    cli.init()
+    assert not rc.is_symlink()
+    assert rc.read_text() == "axes.unicode_minus: False\n"
+    assert backup.is_symlink()
+    assert backup.readlink() == target
+    if dangling:
+        assert not target.exists()
+    else:
+        assert target.read_text() == "axes.unicode_minus: True\n"
+
+    manage.reset_rc()
+    assert rc.is_symlink()
+    assert rc.readlink() == target
+    assert not backup.is_symlink()
+    if dangling:
+        assert not target.exists()
+    else:
+        assert target.read_text() == "axes.unicode_minus: True\n"
+
+
+def test_failed_update_leaves_existing_config(rc_dirs, tmp_path, monkeypatch):
+    rc_dirs.mkdir()
+    rc = rc_dirs / "matplotlibrc"
+    rc.write_text("axes.unicode_minus: True\n")
+    with pytest.raises(FileNotFoundError):
+        manage.update_custom_rc(tmp_path / "missing-rc")
+    assert rc.read_text() == "axes.unicode_minus: True\n"
+    assert not list(rc_dirs.glob(".matplotlibrc-*"))
